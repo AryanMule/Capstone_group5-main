@@ -1,10 +1,10 @@
-# Execution Guide — Innovative Newspaper by Role (Database)
+# Execution Guide — Innovative Newspaper by Role (Day 1: DevOps Edition)
 
 # 1. Create and activate virtual environment (Windows PowerShell)
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 
-# 2. Install dependencies
+# 2. Install Python dependencies
 pip install -r requirements.txt
 
 # 3. Rebuild cleaned_data/newspaper.db from cleaned_data/ source files
@@ -13,8 +13,21 @@ pip install -r requirements.txt
 # 4. Run read-only database readiness audit (expects: READY FOR WEBAPP)
 .\.venv\Scripts\python.exe cleaned_data/readiness_check.py
 
+# 5. Run backend unit & grounding tests
+.\.venv\Scripts\python.exe -m pytest backend/tests -v
+
+# 6. Start backend API (Terminal 1)
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --reload --port 8000
+
+# 7. Start frontend web app (Terminal 2 — requires Node.js)
+cd frontend
+npm install
+npm run dev
+# Open: http://localhost:5173
+
 # Notes:
 # - Output database: cleaned_data/newspaper.db (33 tables, 31 views)
 # - Schema & views:  sql/schema.sql, sql/views.sql
 # - Configuration:   config/settings.yaml, config/roles.yaml
 # - Handbook:        docs/DATABASE_NOTES.md
+# - Backend docs:    backend/README_RUN.md, backend/README_WEEKS.md
