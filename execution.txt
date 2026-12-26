@@ -1,0 +1,20 @@
+# Execution Guide — Innovative Newspaper by Role (Database)
+
+# 1. Create and activate virtual environment (Windows PowerShell)
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+
+# 2. Install dependencies
+pip install -r requirements.txt
+
+# 3. Rebuild cleaned_data/newspaper.db from cleaned_data/ source files
+.\.venv\Scripts\python.exe cleaned_data/build_cleaned_db.py
+
+# 4. Run read-only database readiness audit (expects: READY FOR WEBAPP)
+.\.venv\Scripts\python.exe cleaned_data/readiness_check.py
+
+# Notes:
+# - Output database: cleaned_data/newspaper.db (33 tables, 31 views)
+# - Schema & views:  sql/schema.sql, sql/views.sql
+# - Configuration:   config/settings.yaml, config/roles.yaml
+# - Handbook:        docs/DATABASE_NOTES.md
