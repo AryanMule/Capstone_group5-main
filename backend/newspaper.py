@@ -67,6 +67,23 @@ def get_freshness_list(conn) -> list[dict[str, Any]]:
         "SELECT dataset, grain, earliest_date, latest_date, row_count, notes, source_file "
         "FROM source_freshness ORDER BY dataset",
     )
+    mpa = fetch_one(
+        conn,
+        "SELECT MIN(day_date) AS mn, MAX(day_date) AS mx, COUNT(*) AS cnt, MAX(source_file) AS sf "
+        "FROM merged_pr_activity",
+    )
+    if mpa and mpa.get("mx"):
+        rows.append(
+            {
+                "dataset": "commits (merged PR activity)",
+                "grain": "daily",
+                "earliest_date": mpa["mn"],
+                "latest_date": mpa["mx"],
+                "row_count": mpa["cnt"],
+                "notes": "Daily merged PR activity date range",
+                "source_file": mpa["sf"],
+            }
+        )
     return rows
 
 
@@ -250,23 +267,53 @@ def build_devops_newspaper(team: str | None = None, as_of: str | None = None) ->
             co_state, co_msg = data_state(latest["v_cost_daily"], ws, len(cost_rows))
             gross_usd = round(sum(r.get("gross_usd") or 0.0 for r in cost_rows), 2)
 
-            # 5. Flow (sprint-level overlapping the week)
-            flow_rows = fetch_all(
-                conn,
-                "SELECT f.* FROM flow f "
-                "JOIN (SELECT DISTINCT sprint_name, start_date, end_date FROM sprint "
-                "      WHERE start_date IS NOT NULL AND end_date IS NOT NULL) sp "
-                "  ON sp.sprint_name = f.sprint_name "
-                "WHERE lower(f.team_name) = lower(?) AND sp.start_date <= ? AND sp.end_date >= ? "
-                "ORDER BY f.id",
-                (team_name, we, ws),
-            )
+            # 5. Flow (sprint-level overlapping the week; NEVER merge multiple sprints)
+            if edition == "Next":
+                overlapping_sprints = []
+                flow_sprints = []
+                flow_rows = []
+            else:
+                overlapping_sprints = fetch_all(
+                    conn,
+                    "SELECT DISTINCT sprint_name, start_date, end_date FROM sprint "
+                    "WHERE start_date IS NOT NULL AND end_date IS NOT NULL "
+                    "AND start_date <= ? AND end_date >= ? "
+                    "ORDER BY start_date",
+                    (we, ws),
+                )
+                flow_sprints = []
+                flow_rows = []
+                for sp in overlapping_sprints:
+                    sp_rows = fetch_all(
+                        conn,
+                        "SELECT * FROM flow "
+                        "WHERE lower(team_name) = lower(?) AND sprint_name = ? "
+                        "ORDER BY id",
+                        (team_name, sp["sprint_name"]),
+                    )
+                    flow_rows.extend(sp_rows)
+                    flow_sprints.append(
+                        {
+                            "sprint_name": sp["sprint_name"],
+                            "start_date": sp["start_date"],
+                            "end_date": sp["end_date"],
+                            "label": f"{sp['sprint_name']} ({sp['start_date']} to {sp['end_date']})",
+                            "count": len(sp_rows),
+                            "rows": sp_rows[:MAX_SOURCE_ROWS],
+                        }
+                    )
+
             # Upcoming sprints starting in Next week
             upcoming_sprints = fetch_all(
                 conn,
                 "SELECT DISTINCT sprint_name, start_date, end_date FROM sprint "
                 "WHERE start_date BETWEEN ? AND ? ORDER BY start_date",
                 (ws, we),
+            )
+            flow_next_msg = (
+                f"{upcoming_sprints[0]['sprint_name']} starts {upcoming_sprints[0]['start_date']}. No flow data yet."
+                if edition == "Next" and upcoming_sprints
+                else ("No flow data yet." if edition == "Next" else "")
             )
 
             numbers = [
@@ -282,10 +329,10 @@ def build_devops_newspaper(team: str | None = None, as_of: str | None = None) ->
                 ),
                 _make_number(
                     "prs_open", "PRs open / pending", len(open_prs), "PRs",
-                    "no_data" if not team_has_pr_data else "ok",
-                    "No pull request data for this team" if not team_has_pr_data else "",
+                    "no_data" if (not team_has_pr_data or edition == "Past") else "ok",
+                    "No pull request data for this team" if not team_has_pr_data else ("Not tracked historically" if edition == "Past" else ""),
                     "team", "pull_request", "COUNT(*) where state = 'open'",
-                    f"team={team_name}, state='open'", latest["pull_request"], open_prs,
+                    f"team={team_name}, state='open'", latest["pull_request"], [] if edition == "Past" else open_prs,
                 ),
                 _make_number(
                     "median_cycle_time_hrs", "Median cycle time", med_ct, "h", ct_state, ct_msg,
@@ -349,7 +396,7 @@ def build_devops_newspaper(team: str | None = None, as_of: str | None = None) ->
                 ]
             elif edition == "Current":
                 if pr_state == "ok":
-                    headline = f"{team_name}: {len(merged_prs)} PRs merged so far, {len(open_prs)} pending review"
+                    headline = f"{team_name}: {len(merged_prs)} PRs merged so far, {len(open_prs)} still open"
                 else:
                     headline = f"{team_name} — {pr_msg}"
                 subheads = [
@@ -381,7 +428,12 @@ def build_devops_newspaper(team: str | None = None, as_of: str | None = None) ->
                         "merged": merged_prs[:MAX_SOURCE_ROWS],
                         "open": open_prs[:MAX_SOURCE_ROWS],
                         "cycle_time_chart": [
-                            {"label": f"{p['repo']}#{p['pr_number']}", "cycle_time_hrs": p["cycle_time_hrs"]}
+                            {
+                                "short_label": f"#{p['pr_number']}",
+                                "label": f"{p['repo']}#{p['pr_number']}",
+                                "title": p["title"],
+                                "cycle_time_hrs": p["cycle_time_hrs"],
+                            }
                             for p in merged_prs
                             if p.get("cycle_time_hrs") is not None
                         ],
@@ -395,6 +447,8 @@ def build_devops_newspaper(team: str | None = None, as_of: str | None = None) ->
                     },
                     "flow": {
                         "scope_note": "Sprint-level, not weekly",
+                        "message": flow_next_msg,
+                        "sprints": flow_sprints,
                         "count": len(flow_rows),
                         "rows": flow_rows[:MAX_SOURCE_ROWS],
                     },

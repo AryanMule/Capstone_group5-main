@@ -111,29 +111,41 @@ export default function DevOpsNewspaper() {
                 chip={ed.sections.prs.state === "ok" ? "Merged & Open" : ed.sections.prs.message}
                 chipClass={ed.sections.prs.state === "stale" ? "state-stale" : ed.sections.prs.state === "no_data" ? "state-no_data" : "scope-team"}
               >
-                {ed.sections.prs.cycle_time_chart.length > 0 ? (
-                  <>
-                    <div style={{ width: "100%", height: 220, marginBottom: 16 }}>
-                      <ResponsiveContainer>
-                        <BarChart data={ed.sections.prs.cycle_time_chart}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#ece8df" />
-                          <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                          <YAxis tick={{ fontSize: 11 }} unit=" h" />
-                          <Tooltip />
-                          <Bar dataKey="cycle_time_hrs" name="Cycle time (h)" fill="#1D5A8A" radius={[4, 4, 0, 0]} />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                    <div className="chart-caption">Source: pull_request (merged PRs only; unmerged NULL cycle times excluded).</div>
-                  </>
+                {ed.sections.prs.state === "stale" ? (
+                  <EmptyState message={ed.sections.prs.message} />
                 ) : (
-                  <EmptyState message={ed.sections.prs.message || "No merged PR cycle times for this period."} />
-                )}
+                  <>
+                    {ed.sections.prs.cycle_time_chart.length > 0 ? (
+                      <>
+                        <div style={{ width: "100%", height: 240, marginBottom: 16 }}>
+                          <ResponsiveContainer>
+                            <BarChart data={ed.sections.prs.cycle_time_chart} margin={{ bottom: 20 }}>
+                              <CartesianGrid strokeDasharray="3 3" stroke="#ece8df" />
+                              <XAxis dataKey="short_label" interval={0} angle={-35} textAnchor="end" tick={{ fontSize: 10 }} />
+                              <YAxis tick={{ fontSize: 11 }} unit=" h" />
+                              <Tooltip
+                                formatter={(val) => [`${val} h`, "Cycle time"]}
+                                labelFormatter={(_, payload) => {
+                                  const p = payload?.[0]?.payload;
+                                  return p ? `${p.label} — ${p.title}` : "";
+                                }}
+                              />
+                              <Bar dataKey="cycle_time_hrs" name="Cycle time (h)" fill="#1D5A8A" radius={[4, 4, 0, 0]} />
+                            </BarChart>
+                          </ResponsiveContainer>
+                        </div>
+                        <div className="chart-caption">Source: pull_request (merged PRs only; unmerged NULL cycle times excluded).</div>
+                      </>
+                    ) : (
+                      <EmptyState message={ed.sections.prs.message || "No merged PR cycle times for this period."} />
+                    )}
 
-                <h3 style={{ fontSize: "0.95rem", color: "var(--navy)", margin: "16px 0 8px" }}>
-                  Merged PRs ({ed.sections.prs.merged.length})
-                </h3>
-                <PrTable prs={ed.sections.prs.merged} emptyMessage={ed.sections.prs.message || "No merged PRs in this period."} />
+                    <h3 style={{ fontSize: "0.95rem", color: "var(--navy)", margin: "16px 0 8px" }}>
+                      Merged PRs ({ed.sections.prs.merged.length})
+                    </h3>
+                    <PrTable prs={ed.sections.prs.merged} emptyMessage={ed.sections.prs.message || "No merged PRs in this period."} />
+                  </>
+                )}
               </SectionCard>
 
               <SectionCard title="Commits (merged PR activity)" chip="Team repos via team_repo" chipClass="scope-team">
@@ -170,31 +182,42 @@ export default function DevOpsNewspaper() {
               </SectionCard>
 
               <SectionCard title="Delivery Flow" chip="Sprint-level, not weekly" chipClass="scope-sprint">
-                {ed.sections.flow.rows.length > 0 ? (
-                  <div className="table-wrap">
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>Item ID</th>
-                          <th>Sprint</th>
-                          <th>Title</th>
-                          <th>State</th>
-                          <th>Cycle (h)</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {ed.sections.flow.rows.slice(0, 50).map((f) => (
-                          <tr key={f.id}>
-                            <td>{f.work_item_id}</td>
-                            <td>{f.sprint_name}</td>
-                            <td>{f.title}</td>
-                            <td>{f.current_state}</td>
-                            <td>{f.total_cycle_time_hrs}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                {edition === "Next" ? (
+                  <EmptyState message={ed.sections.flow.message || "No flow data yet."} />
+                ) : (ed.sections.flow.sprints || []).length > 0 ? (
+                  ed.sections.flow.sprints.map((sp) => (
+                    <div key={sp.sprint_name} style={{ marginBottom: 16 }}>
+                      <h3 style={{ fontSize: "0.95rem", color: "var(--navy)", margin: "8px 0" }}>
+                        {sp.label} ({sp.count} rows)
+                      </h3>
+                      {sp.rows.length > 0 ? (
+                        <div className="table-wrap">
+                          <table>
+                            <thead>
+                              <tr>
+                                <th>Item ID</th>
+                                <th>Title</th>
+                                <th>State</th>
+                                <th>Cycle (h)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {sp.rows.slice(0, 50).map((f) => (
+                                <tr key={f.id}>
+                                  <td>{f.work_item_id}</td>
+                                  <td>{f.title}</td>
+                                  <td>{f.current_state}</td>
+                                  <td>{f.total_cycle_time_hrs}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <EmptyState message={`No flow rows for ${sp.sprint_name}.`} />
+                      )}
+                    </div>
+                  ))
                 ) : (
                   <EmptyState message="No sprint flow records overlap this week." />
                 )}
@@ -223,8 +246,16 @@ export default function DevOpsNewspaper() {
             </div>
 
             <aside>
-              <SectionCard title="Needs Attention" chip={`${ed.attention.length} flagged`} chipClass={ed.attention.length ? "badge-warning" : ""}>
-                <AttentionList items={ed.attention} />
+              <SectionCard
+                title="Needs Attention"
+                chip={ed.sections.prs.state === "stale" ? ed.sections.prs.message : `${ed.attention.length} flagged`}
+                chipClass={ed.sections.prs.state === "stale" ? "state-stale" : ed.attention.length ? "badge-warning" : ""}
+              >
+                {ed.sections.prs.state === "stale" ? (
+                  <EmptyState message={ed.sections.prs.message} />
+                ) : (
+                  <AttentionList items={ed.attention} />
+                )}
               </SectionCard>
             </aside>
           </div>

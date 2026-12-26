@@ -2,7 +2,7 @@ import React from "react";
 
 export default function FreshnessStrip({ freshness = [], weekEnd }) {
   const relevant = freshness.filter((f) =>
-    ["pull_request", "copilot_model_day", "copilot_cost", "commit_sprint_repo"].includes(f.dataset)
+    ["pull_request", "copilot_model_day", "copilot_cost", "commits (merged PR activity)"].includes(f.dataset)
   );
   return (
     <div className="freshness-strip" aria-label="Data freshness">
